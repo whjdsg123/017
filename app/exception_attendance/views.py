@@ -10,6 +10,7 @@ from app.models import (
     User, Department, ExceptionAttendance, AttendanceRecord,
     Notification
 )
+from app.services.duplicate_checker import SmartDuplicateChecker, DuplicateResolutionService
 
 EXCEPTION_TYPES = [
     ('miss_check_in', '漏打卡（上班）'),
@@ -132,22 +133,6 @@ def submit_exception():
             date=exception_date
         ).first()
         
-        is_duplicate = False
-        duplicate_of = None
-        
-        similar_exceptions = ExceptionAttendance.query.filter(
-            ExceptionAttendance.user_id == current_user.id,
-            ExceptionAttendance.date == exception_date,
-            ExceptionAttendance.id != (existing.id if existing else 0),
-            ExceptionAttendance.status.in_(['pending', 'approved', 'duplicate'])
-        ).all()
-        
-        for exc in similar_exceptions:
-            if exc.exception_type == data['exception_type']:
-                is_duplicate = True
-                duplicate_of = exc
-                break
-        
         exception = ExceptionAttendance(
             user_id=current_user.id,
             attendance_record_id=attendance_record.id if attendance_record else None,
@@ -155,8 +140,8 @@ def submit_exception():
             date=exception_date,
             description=data['description'],
             proof_url=data.get('proof_url'),
-            is_duplicate=is_duplicate,
-            duplicate_of_id=duplicate_of.id if duplicate_of else None,
+            is_duplicate=False,
+            duplicate_of_id=None,
             status='pending'
         )
         
@@ -167,13 +152,43 @@ def submit_exception():
         
         db.session.commit()
         
+        potential_duplicates = SmartDuplicateChecker.find_potential_duplicates(
+            user_id=current_user.id,
+            exception_date=exception_date,
+            exception_type=data['exception_type'],
+            description=data['description'],
+            exclude_id=exception.id
+        )
+        
+        is_duplicate = False
+        duplicate_of = None
+        duplicate_info = None
+        
+        if potential_duplicates:
+            primary_duplicate = potential_duplicates[0]
+            is_duplicate = primary_duplicate['is_duplicate']
+            duplicate_of = ExceptionAttendance.query.get(primary_duplicate['existing_id'])
+            duplicate_info = {
+                'confidence': primary_duplicate['confidence'],
+                'reasons': primary_duplicate['reasons']
+            }
+            
+            if is_duplicate:
+                exception.is_duplicate = True
+                exception.duplicate_of_id = primary_duplicate['existing_id']
+                db.session.commit()
+        
         hr_users = User.query.filter_by(is_hr=True, is_active=True).all()
         for hr in hr_users:
+            duplicate_warning = ''
+            if is_duplicate and duplicate_info:
+                duplicate_warning = f'【疑似重复申请，置信度：{duplicate_info["confidence"]:.0f}%】'
+            
             notification = Notification(
                 user_id=hr.id,
                 notification_type='exception_pending',
                 title='新的异常考勤申请待审核',
-                message=f'员工 {current_user.name} 提交了异常考勤申请，日期：{exception_date.strftime("%Y-%m-%d")}，类型：{dict(EXCEPTION_TYPES).get(exception.exception_type, exception.exception_type)}。',
+                message=f'员工 {current_user.name} 提交了异常考勤申请，日期：{exception_date.strftime("%Y-%m-%d")}，类型：{dict(EXCEPTION_TYPES).get(exception.exception_type, exception.exception_type)}。{duplicate_warning}',
                 reference_id=exception.id,
                 reference_type='exception'
             )
@@ -187,11 +202,20 @@ def submit_exception():
                 'message': '异常考勤申请已提交',
                 'request_id': exception.id,
                 'is_duplicate': is_duplicate,
-                'duplicate_of_id': duplicate_of.id if duplicate_of else None
+                'duplicate_of_id': duplicate_of.id if duplicate_of else None,
+                'duplicate_info': duplicate_info,
+                'potential_duplicates': [{
+                    'id': d['existing_id'],
+                    'date': d['existing_date'],
+                    'type': d['existing_type'],
+                    'confidence': d['confidence'],
+                    'reasons': d['reasons']
+                } for d in potential_duplicates]
             }), 201
         
         if is_duplicate:
-            flash(f'异常考勤申请已提交，检测到可能存在重复申请', 'warning')
+            reasons = '、'.join(duplicate_info.get('reasons', [])) if duplicate_info else ''
+            flash(f'异常考勤申请已提交，检测到可能存在重复申请（{reasons}）', 'warning')
         else:
             flash('异常考勤申请已提交，等待HR审核', 'info')
         return redirect(url_for('exception_attendance.my_requests'))
@@ -632,3 +656,106 @@ def check_duplicates(user_id, date_str):
             'created_at': e.created_at.isoformat()
         } for e in existing]
     })
+
+@exception_attendance.route('/smart-check-duplicates', methods=['POST'])
+@login_required
+def smart_check_duplicates():
+    data = request.json
+    
+    if not data:
+        return jsonify({'error': '请提供请求数据'}), 400
+    
+    try:
+        exception_date = datetime.strptime(data.get('date'), '%Y-%m-%d').date()
+    except (ValueError, TypeError):
+        exception_date = date.today()
+    
+    exception_type = data.get('exception_type', 'other')
+    description = data.get('description', '')
+    
+    potential_duplicates = SmartDuplicateChecker.find_potential_duplicates(
+        user_id=current_user.id,
+        exception_date=exception_date,
+        exception_type=exception_type,
+        description=description
+    )
+    
+    return jsonify({
+        'success': True,
+        'date': exception_date.isoformat(),
+        'exception_type': exception_type,
+        'has_potential_duplicates': len(potential_duplicates) > 0,
+        'potential_duplicates': [{
+            'id': d['existing_id'],
+            'date': d['existing_date'],
+            'type': d['existing_type'],
+            'type_name': dict(EXCEPTION_TYPES).get(d['existing_type'], d['existing_type']),
+            'description': d['existing_description'],
+            'confidence': d['confidence'],
+            'is_duplicate': d['is_duplicate'],
+            'reasons': d['reasons']
+        } for d in potential_duplicates]
+    })
+
+@exception_attendance.route('/admin/scan-duplicates', methods=['POST'])
+@login_required
+@role_required('admin', 'hr')
+def scan_all_duplicates():
+    data = request.json or {}
+    days_back = data.get('days_back', 7)
+    
+    duplicates = SmartDuplicateChecker.scan_all_for_duplicates(days_back=days_back)
+    
+    return jsonify({
+        'success': True,
+        'scanned_days': days_back,
+        'duplicate_groups_found': len(duplicates),
+        'duplicates': [{
+            'exception1_id': d['exception1_id'],
+            'exception2_id': d['exception2_id'],
+            'user_id': d['user_id'],
+            'user_name': d['user_name'],
+            'confidence': d['confidence'],
+            'reasons': d['reasons']
+        } for d in duplicates]
+    })
+
+@exception_attendance.route('/admin/mark-as-duplicate', methods=['POST'])
+@login_required
+@role_required('admin', 'hr')
+def mark_as_duplicate():
+    data = request.json
+    
+    if not data or 'duplicate_id' not in data or 'original_id' not in data:
+        return jsonify({'error': '请提供 duplicate_id 和 original_id'}), 400
+    
+    result = DuplicateResolutionService.resolve_as_duplicate(
+        duplicate_id=data['duplicate_id'],
+        original_id=data['original_id'],
+        resolver_id=current_user.id
+    )
+    
+    if result.get('success'):
+        return jsonify(result)
+    else:
+        return jsonify(result), 400
+
+@exception_attendance.route('/admin/merge-duplicates', methods=['POST'])
+@login_required
+@role_required('admin', 'hr')
+def merge_duplicates():
+    data = request.json
+    
+    if not data or 'primary_id' not in data or 'duplicate_ids' not in data:
+        return jsonify({'error': '请提供 primary_id 和 duplicate_ids'}), 400
+    
+    result = DuplicateResolutionService.merge_duplicates(
+        primary_id=data['primary_id'],
+        duplicate_ids=data['duplicate_ids'],
+        resolver_id=current_user.id
+    )
+    
+    if result.get('success'):
+        return jsonify(result)
+    else:
+        return jsonify(result), 400

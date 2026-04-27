@@ -18,6 +18,9 @@ def create_app(config_name='default'):
     app = Flask(__name__)
     app.config.from_object(config[config_name])
     
+    from app.scheduler import SchedulerConfig
+    app.config.from_object(SchedulerConfig)
+    
     db.init_app(app)
     login_manager.init_app(app)
     mail.init_app(app)
@@ -52,5 +55,9 @@ def create_app(config_name='default'):
     
     from app.notification import notification as notification_blueprint
     app.register_blueprint(notification_blueprint, url_prefix='/notification')
+    
+    with app.app_context():
+        from app.scheduler import init_scheduler
+        init_scheduler(app)
     
     return app

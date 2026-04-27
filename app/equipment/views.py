@@ -812,3 +812,185 @@ def admin_reservations():
                           status=status,
                           start_date=start_date,
                           end_date=end_date)
+
+from app.services.attendance_machine import AttendanceMachineService, AttendanceMachineAPISimulator
+
+@equipment.route('/machine/punch', methods=['POST'])
+def machine_punch():
+    data = request.json
+    
+    if not data:
+        return jsonify({
+            'success': False,
+            'error': '无效的请求数据',
+            'error_code': 'INVALID_REQUEST'
+        }), 400
+    
+    machine_code = data.get('machine_code')
+    employee_id = data.get('employee_id') or data.get('card_number')
+    punch_time_str = data.get('punch_time')
+    punch_type = data.get('punch_type', 'auto')
+    verify_method = data.get('verify_method', 'card')
+    
+    if not machine_code:
+        return jsonify({
+            'success': False,
+            'error': '缺少考勤机编号',
+            'error_code': 'MISSING_MACHINE_CODE'
+        }), 400
+    
+    if not employee_id:
+        return jsonify({
+            'success': False,
+            'error': '缺少员工编号/卡号',
+            'error_code': 'MISSING_EMPLOYEE_ID'
+        }), 400
+    
+    punch_time = None
+    if punch_time_str:
+        try:
+            if isinstance(punch_time_str, str):
+                if 'T' in punch_time_str:
+                    punch_time = datetime.fromisoformat(punch_time_str)
+                else:
+                    punch_time = datetime.strptime(punch_time_str, '%Y-%m-%d %H:%M:%S')
+        except ValueError:
+            pass
+    
+    result = AttendanceMachineService.record_punch(
+        machine_code=machine_code,
+        employee_id=employee_id,
+        punch_time=punch_time,
+        punch_type=punch_type,
+        verify_method=verify_method
+    )
+    
+    if result.get('success'):
+        return jsonify(result), 200
+    else:
+        return jsonify(result), 400
+
+@equipment.route('/machine/batch-punch', methods=['POST'])
+def machine_batch_punch():
+    data = request.json
+    
+    if not data or 'punches' not in data:
+        return jsonify({
+            'success': False,
+            'error': '缺少打卡数据',
+            'error_code': 'MISSING_PUNCH_DATA'
+        }), 400
+    
+    result = AttendanceMachineService.batch_upload_punches(data['punches'])
+    
+    return jsonify(result), 200
+
+@equipment.route('/machine/status/<machine_code>')
+def machine_status(machine_code):
+    result = AttendanceMachineService.get_machine_status(machine_code)
+    
+    if result.get('success'):
+        return jsonify(result), 200
+    else:
+        return jsonify(result), 400
+
+@equipment.route('/machine/sync/<machine_code>', methods=['POST'])
+def machine_sync(machine_code):
+    data = request.json or {}
+    sync_type = data.get('sync_type', 'all')
+    
+    result = AttendanceMachineService.sync_machine_data(
+        machine_code=machine_code,
+        sync_type=sync_type
+    )
+    
+    return jsonify(result), 200
+
+@equipment.route('/machine/simulate/punch', methods=['POST'])
+def simulate_machine_punch():
+    data = request.json
+    
+    if not data:
+        return jsonify({
+            'success': False,
+            'error': '无效的请求数据'
+        }), 400
+    
+    machine_code = data.get('machine_code', 'ATT-001')
+    card_number = data.get('card_number')
+    punch_type = data.get('punch_type', 'auto')
+    verify_method = data.get('verify_method', 'card')
+    
+    if not card_number:
+        return jsonify({
+            'success': False,
+            'error': '缺少卡号'
+        }), 400
+    
+    if verify_method == 'card':
+        punch_data = AttendanceMachineAPISimulator.simulate_punch_request(
+            machine_code=machine_code,
+            card_number=card_number,
+            punch_type=punch_type
+        )
+    elif verify_method == 'fingerprint':
+        punch_data = AttendanceMachineAPISimulator.simulate_fingerprint_punch(
+            machine_code=machine_code,
+            fingerprint_id=card_number,
+            punch_type=punch_type
+        )
+    elif verify_method == 'face':
+        punch_data = AttendanceMachineAPISimulator.simulate_face_punch(
+            machine_code=machine_code,
+            face_id=card_number,
+            punch_type=punch_type
+        )
+    else:
+        punch_data = AttendanceMachineAPISimulator.simulate_punch_request(
+            machine_code=machine_code,
+            card_number=card_number,
+            punch_type=punch_type
+        )
+    
+    result = AttendanceMachineService.record_punch(
+        machine_code=punch_data['machine_code'],
+        employee_id=punch_data.get('card_number') or punch_data.get('fingerprint_id') or punch_data.get('face_id'),
+        punch_time=datetime.fromisoformat(punch_data['punch_time']),
+        punch_type=punch_data['punch_type'],
+        verify_method=punch_data['verify_method']
+    )
+    
+    return jsonify({
+        'simulated_data': punch_data,
+        'result': result
+    }), 200
+
+@equipment.route('/machine/attendance-machines')
+@login_required
+def list_attendance_machines():
+    from app.models import EquipmentType
+    
+    attendance_type = EquipmentType.query.filter_by(code='attendance_machine').first()
+    
+    if not attendance_type:
+        return jsonify({
+            'success': False,
+            'error': '考勤机类型未找到'
+        }), 404
+    
+    machines = Equipment.query.filter_by(
+        equipment_type_id=attendance_type.id,
+        is_active=True
+    ).all()
+    
+    return jsonify({
+        'success': True,
+        'machines': [{
+            'id': m.id,
+            'name': m.name,
+            'code': m.code,
+            'location': m.location,
+            'description': m.description,
+            'status': m.status
+        } for m in machines]
+    })
