@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block title %}个人信息 - 考勤管理系统{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-person"></i> 个人信息
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('auth.profile') }}">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="name" class="form-label">姓名</label>
+                            <input type="text" class="form-control" id="name" name="name" 
+                                   value="{{ user.name }}" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="employee_id" class="form-label">工号</label>
+                            <input type="text" class="form-control" id="employee_id" 
+                                   value="{{ user.employee_id }}" disabled>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="username" class="form-label">用户名</label>
+                            <input type="text" class="form-control" id="username" 
+                                   value="{{ user.username }}" disabled>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="email" class="form-label">邮箱</label>
+                            <input type="email" class="form-control" id="email" name="email" 
+                                   value="{{ user.email or '' }}">
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="phone" class="form-label">手机号</label>
+                            <input type="tel" class="form-control" id="phone" name="phone" 
+                                   value="{{ user.phone or '' }}">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="gender" class="form-label">性别</label>
+                            <select class="form-select" id="gender" name="gender">
+                                <option value="" {% if not user.gender %}selected{% endif %}>请选择</option>
+                                <option value="男" {% if user.gender == '男' %}selected{% endif %}>男</option>
+                                <option value="女" {% if user.gender == '女' %}selected{% endif %}>女</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="position" class="form-label">职位</label>
+                            <input type="text" class="form-control" id="position" 
+                                   value="{{ user.position or '' }}" disabled>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="job_level" class="form-label">职级</label>
+                            <input type="text" class="form-control" id="job_level" 
+                                   value="{{ user.job_level }}级" disabled>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="department" class="form-label">部门</label>
+                            <input type="text" class="form-control" id="department" 
+                                   value="{{ user.department.name if user.department else '未分配' }}" disabled>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="join_date" class="form-label">入职日期</label>
+                            <input type="text" class="form-control" id="join_date" 
+                                   value="{{ user.join_date.strftime('%Y-%m-%d') if user.join_date else '' }}" disabled>
+                        </div>
+                    </div>
+                    
+                    <hr>
+                    
+                    <h6 class="text-muted">修改密码（留空则不修改）</h6>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="password" class="form-label">新密码</label>
+                            <input type="password" class="form-control" id="password" name="password" 
+                                   placeholder="留空则不修改">
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-save"></i> 保存修改
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-info-circle"></i> 账户信息
+            </div>
+            <div class="card-body">
+                <div class="text-center mb-3">
+                    <i class="bi bi-person-circle fs-1 text-primary"></i>
+                </div>
+                <table class="table table-sm">
+                    <tr>
+                        <td>管理员权限</td>
+                        <td>
+                            {% if user.is_admin %}
+                                <span class="badge bg-danger">是</span>
+                            {% else %}
+                                <span class="badge bg-secondary">否</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>HR权限</td>
+                        <td>
+                            {% if user.is_hr %}
+                                <span class="badge bg-info">是</span>
+                            {% else %}
+                                <span class="badge bg-secondary">否</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>部门经理</td>
+                        <td>
+                            {% if user.is_manager %}
+                                <span class="badge bg-warning text-dark">是</span>
+                            {% else %}
+                                <span class="badge bg-secondary">否</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>账户状态</td>
+                        <td>
+                            {% if user.is_active %}
+                                <span class="badge bg-success">正常</span>
+                            {% else %}
+                                <span class="badge bg-danger">禁用</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

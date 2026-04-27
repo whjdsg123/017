@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}考勤管理系统{% endblock %}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .main-content {
+            flex: 1;
+        }
+        .sidebar {
+            min-height: calc(100vh - 56px);
+            background-color: #f8f9fa;
+            border-right: 1px solid #dee2e6;
+        }
+        .sidebar .nav-link {
+            color: #495057;
+            padding: 0.75rem 1rem;
+            border-radius: 0.25rem;
+            margin: 0.125rem 0;
+        }
+        .sidebar .nav-link:hover {
+            background-color: #e9ecef;
+        }
+        .sidebar .nav-link.active {
+            background-color: #0d6efd;
+            color: white;
+        }
+        .sidebar .nav-link i {
+            margin-right: 0.5rem;
+        }
+        .status-badge {
+            padding: 0.25rem 0.5rem;
+            font-size: 0.75rem;
+            border-radius: 0.25rem;
+        }
+        .status-pending { background-color: #fff3cd; color: #856404; }
+        .status-approved { background-color: #d4edda; color: #155724; }
+        .status-rejected { background-color: #f8d7da; color: #721c24; }
+        .status-cancelled { background-color: #e2e3e5; color: #383d41; }
+        .status-expired { background-color: #f5c6cb; color: #721c24; }
+        .status-normal { background-color: #d1ecf1; color: #0c5460; }
+        .status-late { background-color: #fff3cd; color: #856404; }
+        .status-early_leave { background-color: #ffeeba; color: #856404; }
+        .status-absent { background-color: #f8d7da; color: #721c24; }
+        .status-incomplete { background-color: #e2e3e5; color: #383d41; }
+        .card-stat {
+            text-align: center;
+            padding: 1.5rem;
+        }
+        .card-stat .stat-icon {
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+        }
+        .card-stat .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+        .notification-dot {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 8px;
+            height: 8px;
+            background-color: #dc3545;
+            border-radius: 50%;
+        }
+        .dropdown-menu .notification-item {
+            padding: 0.5rem 1rem;
+            border-bottom: 1px solid #e9ecef;
+        }
+        .dropdown-menu .notification-item:last-child {
+            border-bottom: none;
+        }
+        .dropdown-menu .notification-item:hover {
+            background-color: #f8f9fa;
+        }
+    </style>
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="{{ url_for('main.index') }}">
+                <i class="bi bi-calendar-check"></i> 考勤管理系统
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    {% if current_user.is_authenticated %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('main.index') }}">
+                            <i class="bi bi-house"></i> 首页
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
+                
+                <ul class="navbar-nav">
+                    {% if current_user.is_authenticated %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle position-relative" href="#" id="notificationDropdown" role="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-bell"></i> 通知
+                            {% set unread_count = current_user.notifications.filter_by(is_read=False).count() %}
+                            {% if unread_count > 0 %}
+                            <span class="badge bg-danger">{{ unread_count }}</span>
+                            {% endif %}
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="notificationDropdown">
+                            {% set notifications = current_user.notifications.filter_by(is_read=False).order_by(Notification.created_at.desc()).limit(5).all() %}
+                            {% if notifications %}
+                                {% for notif in notifications %}
+                                <li>
+                                    <a class="dropdown-item" href="{{ url_for('notification.notification_detail', notification_id=notif.id) }}">
+                                        <strong>{{ notif.title }}</strong><br>
+                                        <small class="text-muted">{{ notif.message[:50] }}...</small>
+                                    </a>
+                                </li>
+                                {% endfor %}
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item text-center" href="{{ url_for('notification.my_notifications') }}">查看全部通知</a></li>
+                            {% else %}
+                                <li><span class="dropdown-item text-muted">暂无未读通知</span></li>
+                            {% endif %}
+                        </ul>
+                    </li>
+                    
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-person-circle"></i> {{ current_user.name }}
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
+                            <li><a class="dropdown-item" href="{{ url_for('auth.profile') }}">
+                                <i class="bi bi-person"></i> 个人信息
+                            </a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="{{ url_for('auth.logout') }}">
+                                <i class="bi bi-box-arrow-right"></i> 退出登录
+                            </a></li>
+                        </ul>
+                    </li>
+                    {% else %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('auth.login') }}">登录</a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid main-content">
+        <div class="row">
+            {% if current_user.is_authenticated %}
+            <div class="col-md-2 sidebar p-0">
+                <nav class="nav flex-column p-3">
+                    <h6 class="text-muted small text-uppercase">考勤管理</h6>
+                    <a class="nav-link {% if request.endpoint == 'attendance.records' %}active{% endif %}" 
+                       href="{{ url_for('attendance.records') }}">
+                        <i class="bi bi-calendar"></i> 考勤记录
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'attendance.statistics' %}active{% endif %}" 
+                       href="{{ url_for('attendance.statistics') }}">
+                        <i class="bi bi-graph-up"></i> 考勤统计
+                    </a>
+                    
+                    <hr class="my-2">
+                    <h6 class="text-muted small text-uppercase">申请管理</h6>
+                    <a class="nav-link {% if request.endpoint == 'leave.my_requests' %}active{% endif %}" 
+                       href="{{ url_for('leave.my_requests') }}">
+                        <i class="bi bi-calendar-x"></i> 请假申请
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'overtime.my_requests' %}active{% endif %}" 
+                       href="{{ url_for('overtime.my_requests') }}">
+                        <i class="bi bi-clock-history"></i> 加班申请
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'exception_attendance.my_requests' %}active{% endif %}" 
+                       href="{{ url_for('exception_attendance.my_requests') }}">
+                        <i class="bi bi-exclamation-triangle"></i> 异常考勤
+                    </a>
+                    
+                    <hr class="my-2">
+                    <h6 class="text-muted small text-uppercase">设备预约</h6>
+                    <a class="nav-link {% if request.endpoint == 'equipment.my_reservations' %}active{% endif %}" 
+                       href="{{ url_for('equipment.my_reservations') }}">
+                        <i class="bi bi-calendar-check"></i> 我的预约
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'equipment.available_equipment' %}active{% endif %}" 
+                       href="{{ url_for('equipment.available_equipment') }}">
+                        <i class="bi bi-door-open"></i> 可用设备
+                    </a>
+                    
+                    {% if current_user.is_manager or current_user.is_hr or current_user.is_admin %}
+                    <hr class="my-2">
+                    <h6 class="text-muted small text-uppercase">管理功能</h6>
+                    <a class="nav-link {% if request.endpoint == 'leave.pending_approvals' %}active{% endif %}" 
+                       href="{{ url_for('leave.pending_approvals') }}">
+                        <i class="bi bi-calendar-x"></i> 请假审批
+                        {% set pending_leaves = LeaveRequest.query.filter_by(status='pending').count() %}
+                        {% if pending_leaves > 0 %}
+                        <span class="badge bg-warning text-dark">{{ pending_leaves }}</span>
+                        {% endif %}
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'overtime.pending_approvals' %}active{% endif %}" 
+                       href="{{ url_for('overtime.pending_approvals') }}">
+                        <i class="bi bi-clock-history"></i> 加班审批
+                        {% set pending_overtimes = OvertimeRequest.query.filter_by(status='pending').count() %}
+                        {% if pending_overtimes > 0 %}
+                        <span class="badge bg-warning text-dark">{{ pending_overtimes }}</span>
+                        {% endif %}
+                    </a>
+                    {% if current_user.is_hr or current_user.is_admin %}
+                    <a class="nav-link {% if request.endpoint == 'exception_attendance.pending_approvals' %}active{% endif %}" 
+                       href="{{ url_for('exception_attendance.pending_approvals') }}">
+                        <i class="bi bi-exclamation-triangle"></i> 异常审核
+                        {% set pending_exceptions = ExceptionAttendance.query.filter_by(status='pending').count() %}
+                        {% if pending_exceptions > 0 %}
+                        <span class="badge bg-warning text-dark">{{ pending_exceptions }}</span>
+                        {% endif %}
+                    </a>
+                    {% endif %}
+                    {% endif %}
+                    
+                    {% if current_user.is_hr or current_user.is_admin %}
+                    <hr class="my-2">
+                    <h6 class="text-muted small text-uppercase">人力资源</h6>
+                    <a class="nav-link {% if request.endpoint == 'attendance.admin_records' %}active{% endif %}" 
+                       href="{{ url_for('attendance.admin_records') }}">
+                        <i class="bi bi-people"></i> 员工考勤
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'budget.list_budgets' %}active{% endif %}" 
+                       href="{{ url_for('budget.list_budgets') }}">
+                        <i class="bi bi-cash"></i> 预算管理
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'notification.absenteeism_alerts' %}active{% endif %}" 
+                       href="{{ url_for('notification.absenteeism_alerts') }}">
+                        <i class="bi bi-exclamation-diamond"></i> 缺勤预警
+                    </a>
+                    {% endif %}
+                    
+                    {% if current_user.is_admin %}
+                    <hr class="my-2">
+                    <h6 class="text-muted small text-uppercase">系统管理</h6>
+                    <a class="nav-link {% if request.endpoint == 'auth.list_users' %}active{% endif %}" 
+                       href="{{ url_for('auth.list_users') }}">
+                        <i class="bi bi-people"></i> 用户管理
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'auth.list_departments' %}active{% endif %}" 
+                       href="{{ url_for('auth.list_departments') }}">
+                        <i class="bi bi-building"></i> 部门管理
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'equipment.list_equipment' %}active{% endif %}" 
+                       href="{{ url_for('equipment.list_equipment') }}">
+                        <i class="bi bi-pc-display"></i> 设备管理
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'budget.transactions' %}active{% endif %}" 
+                       href="{{ url_for('budget.transactions') }}">
+                        <i class="bi bi-receipt"></i> 交易记录
+                    </a>
+                    {% endif %}
+                    
+                    <hr class="my-2">
+                    <h6 class="text-muted small text-uppercase">消息中心</h6>
+                    <a class="nav-link {% if request.endpoint == 'notification.my_notifications' %}active{% endif %}" 
+                       href="{{ url_for('notification.my_notifications') }}">
+                        <i class="bi bi-bell"></i> 通知消息
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'notification.internal_messages' %}active{% endif %}" 
+                       href="{{ url_for('notification.internal_messages') }}">
+                        <i class="bi bi-envelope"></i> 站内信
+                    </a>
+                </nav>
+            </div>
+            
+            <div class="col-md-10 p-4">
+            {% else %}
+            <div class="col-12 p-4">
+            {% endif %}
+                
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        {% for category, message in messages %}
+                            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                                {{ message }}
+                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                            </div>
+                        {% endfor %}
+                    {% endif %}
+                {% endwith %}
+                
+                {% block content %}{% endblock %}
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-light text-center py-3 mt-auto border-top">
+        <div class="container">
+            <span class="text-muted">考勤管理系统 &copy; 2024</span>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

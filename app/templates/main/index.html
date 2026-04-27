@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+
+{% block title %}首页 - 考勤管理系统{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-md-12">
+        <h2><i class="bi bi-house"></i> 欢迎回来，{{ current_user.name }}！</h2>
+        <p class="text-muted">今天是 {{ today.strftime('%Y年%m月%d日') }}</p>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <i class="bi bi-calendar-check"></i> 今日考勤
+            </div>
+            <div class="card-body">
+                {% if today_attendance %}
+                    <div class="mb-3">
+                        <strong>上班打卡：</strong>
+                        {% if today_attendance.check_in_time %}
+                            <span class="{% if today_attendance.is_late %}text-danger{% else %}text-success{% endif %}">
+                                {{ today_attendance.check_in_time.strftime('%H:%M') }}
+                                {% if today_attendance.is_late %}<span class="badge bg-danger">迟到</span>{% endif %}
+                            </span>
+                        {% else %}
+                            <span class="text-muted">未打卡</span>
+                        {% endif %}
+                    </div>
+                    <div class="mb-3">
+                        <strong>下班打卡：</strong>
+                        {% if today_attendance.check_out_time %}
+                            <span class="{% if today_attendance.is_early_leave %}text-danger{% else %}text-success{% endif %}">
+                                {{ today_attendance.check_out_time.strftime('%H:%M') }}
+                                {% if today_attendance.is_early_leave %}<span class="badge bg-danger">早退</span>{% endif %}
+                            </span>
+                        {% else %}
+                            <span class="text-muted">未打卡</span>
+                        {% endif %}
+                    </div>
+                    <div>
+                        <strong>状态：</strong>
+                        <span class="status-badge status-{{ today_attendance.status }}">
+                            {% if today_attendance.status == 'normal' %}正常
+                            {% elif today_attendance.status == 'late' %}迟到
+                            {% elif today_attendance.status == 'early_leave' %}早退
+                            {% elif today_attendance.status == 'absent' %}旷工
+                            {% elif today_attendance.status == 'late_and_early' %}迟到+早退
+                            {% else %}{{ today_attendance.status }}
+                            {% endif %}
+                        </span>
+                    </div>
+                {% else %}
+                    <p class="text-muted">今日暂无考勤记录</p>
+                {% endif %}
+                
+                <div class="mt-3">
+                    {% if not today_attendance or not today_attendance.check_in_time %}
+                        <form action="{{ url_for('attendance.check_in') }}" method="post" class="d-inline">
+                            <button type="submit" class="btn btn-success">
+                                <i class="bi bi-box-arrow-in-right"></i> 上班打卡
+                            </button>
+                        </form>
+                    {% endif %}
+                    {% if today_attendance and today_attendance.check_in_time and not today_attendance.check_out_time %}
+                        <form action="{{ url_for('attendance.check_out') }}" method="post" class="d-inline">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-box-arrow-right"></i> 下班打卡
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header bg-info text-white">
+                <i class="bi bi-list-task"></i> 待办事项
+            </div>
+            <div class="card-body">
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <a href="{{ url_for('leave.my_requests') }}" class="text-decoration-none">
+                            <i class="bi bi-calendar-x"></i> 请假申请
+                        </a>
+                        <span class="badge bg-primary rounded-pill">{{ pending_leaves }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <a href="{{ url_for('overtime.my_requests') }}" class="text-decoration-none">
+                            <i class="bi bi-clock-history"></i> 加班申请
+                        </a>
+                        <span class="badge bg-primary rounded-pill">{{ pending_overtimes }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <a href="{{ url_for('exception_attendance.my_requests') }}" class="text-decoration-none">
+                            <i class="bi bi-exclamation-triangle"></i> 异常考勤
+                        </a>
+                        <span class="badge bg-primary rounded-pill">{{ pending_exceptions }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <a href="{{ url_for('notification.my_notifications') }}" class="text-decoration-none">
+                            <i class="bi bi-bell"></i> 未读通知
+                        </a>
+                        <span class="badge bg-danger rounded-pill">{{ unread_notifications }}</span>
+                    </li>
+                </ul>
+                
+                {% if is_manager %}
+                <hr>
+                <h6 class="text-muted small text-uppercase">待审批事项</h6>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <a href="{{ url_for('leave.pending_approvals') }}" class="text-decoration-none">
+                            <i class="bi bi-calendar-x"></i> 请假待批
+                        </a>
+                        <span class="badge bg-warning text-dark rounded-pill">{{ pending_approval_leaves }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <a href="{{ url_for('overtime.pending_approvals') }}" class="text-decoration-none">
+                            <i class="bi bi-clock-history"></i> 加班待批
+                        </a>
+                        <span class="badge bg-warning text-dark rounded-pill">{{ pending_approval_overtimes }}</span>
+                    </li>
+                    {% if current_user.is_hr or current_user.is_admin %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <a href="{{ url_for('exception_attendance.pending_approvals') }}" class="text-decoration-none">
+                            <i class="bi bi-exclamation-triangle"></i> 异常待审
+                        </a>
+                        <span class="badge bg-warning text-dark rounded-pill">{{ pending_approval_exceptions }}</span>
+                    </li>
+                    {% endif %}
+                </ul>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header bg-success text-white">
+                <i class="bi bi-graph-up"></i> 本月统计
+            </div>
+            <div class="card-body">
+                {% if stats_this_month %}
+                    <div class="row text-center">
+                        <div class="col-6 mb-3">
+                            <div class="stat-icon text-primary">
+                                <i class="bi bi-calendar-check"></i>
+                            </div>
+                            <div class="stat-value">{{ stats_this_month.actual_work_days or 0 }}</div>
+                            <div class="text-muted small">实际出勤</div>
+                        </div>
+                        <div class="col-6 mb-3">
+                            <div class="stat-icon text-warning">
+                                <i class="bi bi-exclamation-triangle"></i>
+                            </div>
+                            <div class="stat-value">{{ stats_this_month.late_count or 0 }}</div>
+                            <div class="text-muted small">迟到次数</div>
+                        </div>
+                        <div class="col-6 mb-3">
+                            <div class="stat-icon text-danger">
+                                <i class="bi bi-x-circle"></i>
+                            </div>
+                            <div class="stat-value">{{ stats_this_month.absent_count or 0 }}</div>
+                            <div class="text-muted small">旷工天数</div>
+                        </div>
+                        <div class="col-6 mb-3">
+                            <div class="stat-icon text-info">
+                                <i class="bi bi-clock-history"></i>
+                            </div>
+                            <div class="stat-value">{{ stats_this_month.overtime_hours or 0 }}</div>
+                            <div class="text-muted small">加班小时</div>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-3">
+                        <strong>全勤状态：</strong>
+                        {% if stats_this_month.full_attendance %}
+                            <span class="text-success"><i class="bi bi-check-circle"></i> 全勤</span>
+                        {% else %}
+                            <span class="text-muted"><i class="bi bi-x-circle"></i> 非全勤</span>
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <p class="text-muted">暂无本月统计数据</p>
+                {% endif %}
+                
+                <div class="mt-3">
+                    <a href="{{ url_for('attendance.statistics') }}" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-bar-chart"></i> 查看详细统计
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-plus-circle"></i> 快捷操作
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-2 mb-3">
+                        <a href="{{ url_for('leave.create_request') }}" class="btn btn-outline-primary w-100">
+                            <i class="bi bi-calendar-x d-block fs-1 mb-2"></i>
+                            申请请假
+                        </a>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <a href="{{ url_for('overtime.create_request') }}" class="btn btn-outline-info w-100">
+                            <i class="bi bi-clock-history d-block fs-1 mb-2"></i>
+                            申请加班
+                        </a>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <a href="{{ url_for('exception_attendance.submit_exception') }}" class="btn btn-outline-warning w-100">
+                            <i class="bi bi-exclamation-triangle d-block fs-1 mb-2"></i>
+                            异常申诉
+                        </a>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <a href="{{ url_for('equipment.reserve_equipment') }}" class="btn btn-outline-success w-100">
+                            <i class="bi bi-calendar-check d-block fs-1 mb-2"></i>
+                            设备预约
+                        </a>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <a href="{{ url_for('attendance.records') }}" class="btn btn-outline-secondary w-100">
+                            <i class="bi bi-calendar d-block fs-1 mb-2"></i>
+                            考勤记录
+                        </a>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <a href="{{ url_for('auth.profile') }}" class="btn btn-outline-dark w-100">
+                            <i class="bi bi-person d-block fs-1 mb-2"></i>
+                            个人信息
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
